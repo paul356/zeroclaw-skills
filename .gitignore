@@ -1,0 +1,11 @@
+# 本机私有，不进 git / 不进 zip
+pack.env
+logs/
+home/config.toml
+home/data/
+home/state/
+home/mcp/bridge/bridge.env
+home/mcp/bridge/.selftest.json
+home/agents/*/workspace/skills/
+*.zip
+__pycache__/
