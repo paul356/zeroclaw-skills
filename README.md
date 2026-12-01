@@ -15,19 +15,33 @@ unzip zeroclaw-pack-20261201.zip && cd zeroclaw-pack-20261201
 
 | 动作 | 落到哪 |
 |---|---|
-| 91 个 skill | `<config>/agents/<agent>/workspace/skills/`（**真目录逐目录复制**） |
+| 91 个 skill | `<config>/shared/open-skills/skills/` + `[skills] open_skills_enabled/open_skills_dir`（**全局层，所有 agent 共享**） |
 | 身份文件 | 同目录，缺哪个补哪个，已有的一律不覆盖（`--force-docs` 才覆盖） |
 | bridge MCP | `config.toml` 里**没有才追加**，已有就跳过；模型/通道/risk_profile 一个字节不动 |
 
 ```bash
-./install-existing.sh --dry-run     # 只看会改什么
-./install-existing.sh --restart     # 装完顺手 systemctl --user restart zeroclaw
+./install-existing.sh --dry-run             # 只看会改什么
+./install-existing.sh --restart             # 装完顺手 systemctl --user restart zeroclaw
+./install-existing.sh --prune-workspace     # 从旧版升级：清掉各 agent 里的重复副本
+./install-existing.sh --mode workspace      # 退回老路子（每个 agent 各拷一份）
 ```
 
-为什么是复制而不是链接：`workspace/skills` 做成符号链接 ZeroClaw 扫不到（实测），
-`skills.open_skills_dir` 也不喂 agent。复制是最稳的一条路，`rsync -a` 不带 `--delete`，
-你本地独有的 skill 不会被删。配置改动前会备份成 `config.toml.bak-<时间戳>`，
-写完再用 tomllib 解析校验，校验不过直接回滚不落盘。
+### 为什么用 `open-skills` 而不是 `skill_bundles`（实测对比）
+
+| 方案 | 一份物理拷贝 | 新加的 agent 要不要再配 | 结论 |
+|---|---|---|---|
+| `[skill_bundles.main]` + `agents.<a>.skill_bundles = ["main"]` | 是 | **要**，不写就完全看不到（实测 a2 只加载内置 skill） | 目录共享 ≠ 全员生效 |
+| `[skills] open_skills_enabled + open_skills_dir` | 是 | **不用**，新建 agent 直接就有 | ✅ 默认走这条 |
+| `<agent>/workspace/skills/` 逐 agent 复制 | 否，N 份 | 要，每个 agent 各拷一份 | 兜底 `--mode workspace` |
+
+`open_skills_dir` 必须是**绝对路径**，且目录结构是 `<dir>/skills/<name>/SKILL.md`
+（直接把 `<name>/SKILL.md` 放在 `<dir>/` 下面扫不到）。`workspace/skills` 里的同名 skill
+会覆盖全局版本；两边内容不同则两份都出现，所以第一次切换时用 `--prune-workspace`
+把与全局**逐字节相同**的旧副本挪到 `<config>/shared/skills/_deleted/prune-<时间戳>/`（不是 `rm`），
+改过的一律保留。
+
+`rsync -a` 不带 `--delete`，你本地独有的 skill 不会被删。配置改动前会备份成
+`config.toml.bak-<时间戳>`，写完再用 tomllib 解析校验，校验不过直接回滚不落盘。
 
 > 加进去的 skills 要重启 daemon 才会加载：`--restart` 或 `systemctl --user restart zeroclaw`。
 
@@ -81,10 +95,11 @@ zeroclaw-pack/
 
 1. **`--service` 的单元名固定为 `zeroclaw.service`**，一台机器只能注册一份；
    已有 `~/.zeroclaw` 服务的机器请用 `--bg` 或前台跑。
-2. **skills 只能走 `skill_bundles`**：实测 `workspace/skills` 做成符号链接扫不到，
-   `skills.open_skills_dir` 也不喂 agent。只有 `[skill_bundles.main] directory = "shared/skills/main"`
-   这条路会把 91 个 skill 真正加载（校验方式：`allow_scripts=false` 时日志里有 5 条 skip 警告，
-   `zeroclaw skills bundle show main` 列出 91 个）。目录是相对的，包挪位置不用改配置。
+2. **`start.sh`（独立模式）走 `skill_bundles`，`install-existing.sh` 走 `open-skills`**：
+   独立模式下配置和 skills 都在包内、会整体搬家，所以用相对路径的 `[skill_bundles.main] directory = "shared/skills/main"`
+   最省事。但要记住：bundle 只有被 `agents.<a>.skill_bundles` 列出才生效，**后加的 agent 不会自动继承**。
+   想让"所有 agent（含以后新建的）都自动有"，就用 `open-skills`（`install-existing.sh` 的默认行为），
+   代价是 `open_skills_dir` 只能写绝对路径。校验方法：`zeroclaw skills list --agent <a>`。
 3. **key 是明文写进 `config.toml` 的**（ZeroClaw 的 `enc2:` 封装绑定本机 `.secret_key`，
    搬机器必然解不开，所以只能用明文）。两个文件都已 chmod 600 并 gitignore，
    打包脚本也不会带上它们 —— 别把运行中的 `home/` 直接发给别人。

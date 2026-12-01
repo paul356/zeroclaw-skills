@@ -155,8 +155,9 @@ def render(pack: Path, force: bool, resync: bool = False) -> int:
     # skills：零拷贝。skill 随包就躺在 home/shared/skills/main/，
     # 模板里用 [skill_bundles.main] directory = "shared/skills/main" 注册（相对路径），
     # 所以运行期不复制、不同步，包挪位置也不用改。
-    # 实测：workspace/skills 的符号链接 ZeroClaw 扫不到；skills.open_skills_dir 也不喂 agent，
-    # 只有 skill_bundles 这条路是可靠的。
+    # 注意：bundle 只有被 agents.<alias>.skill_bundles 列出才生效，后加的 agent 不会自动继承。
+    # 想要"所有 agent 都自动有"，用 skills.open_skills_dir（绝对路径 + <dir>/skills/<name>/SKILL.md），
+    # 那是 install-existing.sh 的默认做法；独立模式因为整包会搬家，留着相对路径的 bundle。
     bundle_dir = home / "shared" / "skills" / "main"
     if not bundle_dir.is_dir():
         print(f"XX 包里缺 skill 目录：{bundle_dir}", file=sys.stderr)

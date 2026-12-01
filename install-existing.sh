@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # install-existing.sh —— 装进**已有**的 ZeroClaw（默认 ~/.zeroclaw），一条命令。
 #
-#   ./install-existing.sh                  # 装 skills + 补 bridge MCP，不动你的配置项
+#   ./install-existing.sh                  # 装 skills（全局共享，所有 agent 都能用）+ 补 bridge MCP
 #   ./install-existing.sh --restart        # 装完顺手重启 daemon（推荐，skills 才会重新加载）
 #   ./install-existing.sh --dry-run        # 只看会改什么
+#   ./install-existing.sh --mode workspace # 老路子：每个 agent 的 workspace/skills 各拷一份
+#   ./install-existing.sh --prune-workspace# 顺带把 workspace 里与全局逐字节相同的旧副本移走
 #
 # 和 ./start.sh 的区别：
 #   ./start.sh              → 独立模式：自带 home/ 当 --config-dir，不碰 ~/.zeroclaw
 #   ./install-existing.sh   → 融入模式：往现有 config dir 里加东西，用你现在的模型/通道/密钥
 #
 # 做的事（全部幂等，重复跑没有副作用）：
-#   1) skills    → <config>/agents/<agent>/workspace/skills/（真目录，逐目录复制；
-#                  实测符号链接扫不到，所以必须真拷贝）
+#   1) skills    → 默认 <config>/shared/open-skills/skills/ + config.toml 的 [skills] 里
+#                  写 open_skills_enabled/open_skills_dir（绝对路径）。
+#                  这是"全局"层：所有 agent 都加载，包括以后新加的 agent，不用再登记。
+#                  为什么不用 skill_bundles：bundle 目录虽然只有一份，但要逐个 agent 写
+#                  skill_bundles = ["main"] 才生效，新 agent 会漏。
+#                  --mode workspace 则退回老路子：<config>/agents/<agent>/workspace/skills/
 #   2) 身份文件  → workspace 里缺哪个补哪个（AGENTS/SOUL/IDENTITY/TOOLS/MEMORY/USER/HEARTBEAT），
 #                  已存在的一律不覆盖
 #   3) bridge    → config.toml 里没有 bridge MCP 才追加；已有就跳过
@@ -25,6 +31,8 @@ AGENT=""
 RESTART=0
 DRY=0
 FORCE_DOCS=0
+MODE="global"
+PRUNE=0
 
 log()  { printf '%s\n' "$*"; }
 die()  { printf 'XX %s\n' "$*" >&2; exit 1; }
@@ -36,6 +44,8 @@ while [[ $# -gt 0 ]]; do
     --restart)    RESTART=1; shift ;;
     --dry-run|-n) DRY=1; shift ;;
     --force-docs) FORCE_DOCS=1; shift ;;
+    --mode)       MODE="$2"; shift 2 ;;
+    --prune-workspace) PRUNE=1; shift ;;
     -h|--help)    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)            die "未知参数：$1（--help 看用法）" ;;
   esac
@@ -67,13 +77,18 @@ if [[ -z "$AGENT" ]]; then
 fi
 
 WS="$CONFIG/agents/$AGENT/workspace"
-SKILLS_DST="$WS/skills"
+case "$MODE" in
+  global)    SKILLS_DST="$CONFIG/shared/open-skills/skills" ;;
+  workspace) SKILLS_DST="$WS/skills" ;;
+  *) die "--mode 只认 global 或 workspace（给的是：$MODE）" ;;
+esac
 log "== 融入现有 ZeroClaw =="
 log "   配置目录: $CONFIG"
 log "   agent:    $AGENT"
+log "   模式:     $MODE$([[ $MODE == global ]] && echo '（所有 agent 共享，新增 agent 不用再配）')"
 log "   技能目标: $SKILLS_DST"
 
-if [[ -L "$SKILLS_DST" ]]; then
+if [[ "$MODE" == workspace && -L "$SKILLS_DST" ]]; then
   die "$SKILLS_DST 是符号链接。ZeroClaw 扫不到链接形式的 skills，先删掉它再来：
    rm \"$SKILLS_DST\"   （只删链接，不删内容）"
 fi
@@ -106,6 +121,13 @@ else
     done
     log "ok   skills: 复制 $n 个（无 rsync，覆盖式）"
   fi
+fi
+
+# ---------- 2b. 全局模式：把目录注册成 open-skills（所有 agent 共享）----------
+if [[ "$MODE" == global ]]; then
+  "$PY" "$PACK/scripts/set-global-skills.py" --config "$CONFIG" \
+      $([[ $DRY -eq 1 ]] && echo --dry-run) \
+      $([[ $PRUNE -eq 1 ]] && echo --prune) || die "写 [skills] 失败，config.toml 没被改动"
 fi
 
 # ---------- 3. 身份文件：缺才补 ----------
@@ -157,6 +179,12 @@ if [[ $DRY -eq 0 ]]; then
   echo
   log "== 自检 =="
   log "   skills: $(count_skills "$SKILLS_DST") 个 SKILL.md 在 $SKILLS_DST"
+  ZC_BIN="$(command -v zeroclaw 2>/dev/null || true)"
+  [[ -n "$ZC_BIN" ]] || { for c in "$HOME/.cargo/bin/zeroclaw" /usr/local/bin/zeroclaw; do [[ -x "$c" ]] && { ZC_BIN="$c"; break; }; done; }
+  if [[ "$MODE" == global && -n "$ZC_BIN" ]]; then
+    seen="$("$ZC_BIN" --config-dir "$CONFIG" skills list --agent "$AGENT" 2>/dev/null | grep -cE '^  [a-z0-9-]+ v' || true)"
+    log "   agent:  ${AGENT} 现在能加载 ${seen:-?} 个 skill（含内置）"
+  fi
   log "   示例:   $(find "$SKILLS_DST" -mindepth 2 -maxdepth 2 -name SKILL.md -printf '%h\n' 2>/dev/null | xargs -r -n1 basename | sort | head -6 | tr '\n' ' ')"
   if grep -qE '^name[[:space:]]*=[[:space:]]*"bridge"' "$CFG"; then
     log "   bridge: 已注册"
