@@ -13,7 +13,7 @@ unzip zeroclaw-pack-$(date +%Y%m%d).zip && cd zeroclaw-pack-*
 |---|---|
 | 91 个 skill | `<config>/shared/open-skills/skills/<name>/SKILL.md` |
 | 共享工具（`office/` 等） | `<config>/shared/open-skills/tools/` |
-| 软链：skill → 共享工具 | `<skill>/scripts/office -> tools/office`（自动扫引用生成） |
+| 共享工具 → 用到它的 skill | `<skill>/scripts/office`（自动扫 `from office…` 生成，**复制**不是软链） |
 | `[skills]` 配置 | `config.toml`：`open_skills_enabled` / `open_skills_dir`（绝对路径）/ `allow_scripts` |
 | bridge MCP（可选） | 只在没有时追加，补 `web_search` / `web_extract` / `execute_code` / `process` |
 
@@ -36,11 +36,12 @@ unzip zeroclaw-pack-$(date +%Y%m%d).zip && cd zeroclaw-pack-*
 ## 共享工具为什么单独放
 
 `docx`、`powerpoint`、`xlsx` 以前各带一份 1.2M 的 `office/`（XSD + 校验器 + soffice 包装），
-三份逐字节相同。现在一份放在 `tools/office/`，装的时候在每个 skill 的 `scripts/` 下挂软链，
-`from office.helpers import ...` 照旧能跑。加新工具见 [tools/README.md](tools/README.md)。
+三份逐字节相同。现在仓库/zip 里只有 `tools/office/` 一份，装的时候按引用自动展开到各 skill 的
+`scripts/` 下，`from office.helpers import ...` 照旧能跑。加新工具见 [tools/README.md](tools/README.md)。
 
-- 默认软链；文件系统不支持就用 `--no-link`（改成整份复制）。
-- 旧版留下的实体 `skill/scripts/office` 会被移进 `shared/open-skills/.backup-<时间戳>/` 再挂链，不删。
+- **装完是复制，不是软链**：ZeroClaw 会跳过带软链的 skill（`symlinks are not allowed in installed skills`，
+  实测那 3 个 skill 直接从列表里消失）。所以 `tools/` 是唯一源码，安装时展开成实体目录。
+- 旧版留下的实体 `skill/scripts/office` 会被新版本覆盖（内容是同一份）。
 
 ## 常用
 

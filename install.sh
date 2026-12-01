@@ -6,7 +6,6 @@
 #   ./install.sh --dry-run           # 只看会改什么
 #   ./install.sh --restart           # 装完重启 daemon（skills 才会重新加载）
 #   ./install.sh --prune-workspace   # 升级：清掉各 agent workspace 里与全局相同的旧副本
-#   ./install.sh --no-link           # 不做软链，把共享工具复制进每个 skill（文件系统不支持软链时用）
 #   ./install.sh --no-bridge         # 不碰 bridge MCP（连 config.toml 都不改）
 #
 # 装完的布局（全部共享，所有 agent 都能用，新建 agent 也不用再配）：
@@ -24,7 +23,6 @@ CONFIG="${ZEROCLAW_CONFIG_DIR:-$HOME/.zeroclaw}"
 DRY=0
 RESTART=0
 PRUNE=0
-LINK=1
 BRIDGE=1
 
 log() { printf '%s\n' "$*"; }
@@ -36,7 +34,6 @@ while [[ $# -gt 0 ]]; do
     --dry-run|-n)      DRY=1; shift ;;
     --restart)         RESTART=1; shift ;;
     --prune-workspace) PRUNE=1; shift ;;
-    --no-link)         LINK=0; shift ;;
     --no-bridge)       BRIDGE=0; shift ;;
     -h|--help)         sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                 die "未知参数：$1（--help 看用法）" ;;
@@ -101,29 +98,17 @@ if [[ $DRY -eq 0 && -d "$TOOLS_DST" ]]; then
   log "ok   tools: 已同步到 $TOOLS_DST"
 fi
 
-# ---------- 3. 把共享工具挂进引用它的 skill ----------
-# 规则：tools/<t> 被哪些 skill 用，就看它们的脚本里有没有 `from <t>…` / `import <t>`。
-# 挂法：<skill>/scripts/<t> -> <tools>/<t>（--no-link 则整份复制）。
-link_one() {
+# ---------- 3. 把共享工具复制进引用它的 skill ----------
+# ZeroClaw 明确拒绝装了软链的 skill（"symlinks are not allowed in installed skills"，
+# 整条 skill 会被跳过），所以这里只能复制。tools/ 仍是唯一源码：改一处、装的时候展开。
+# 规则：tools/<t> 被哪些 skill 用，看它们的脚本里有没有 `from <t>…` / `import <t>`。
+copy_tool() {
   local skill="$1" tool="$2" dest="$SKILLS_DST/$1/scripts/$2" src="$TOOLS_DST/$2"
   [[ -d "$src" ]] || return 0
-  if [[ -e "$dest" && ! -L "$dest" ]]; then
-    if [[ $DRY -eq 1 ]]; then
-      log "   dry  替换 $skill/scripts/$tool（原物移到 $BACKUP）"
-      return 0
-    fi
-    mkdir -p "$BACKUP/$skill/scripts"
-    mv "$dest" "$BACKUP/$skill/scripts/$tool"
-  fi
-  [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]] && return 0
-  if [[ $DRY -eq 1 ]]; then log "   dry  链接 $skill/scripts/$tool -> $src"; return 0; fi
+  if [[ $DRY -eq 1 ]]; then log "   dry  $skill/scripts/$tool <- tools/$tool"; return 0; fi
   mkdir -p "$(dirname "$dest")"
-  [[ -L "$dest" ]] && rm -f "$dest"
-  if [[ $LINK -eq 1 ]] && ln -s "$src" "$dest" 2>/dev/null; then
-    :
-  else
-    cp -a "$src" "$dest"
-  fi
+  rm -rf "$dest"
+  cp -a "$src" "$dest"
 }
 
 if [[ $DRY -eq 0 ]]; then
@@ -135,8 +120,8 @@ if [[ $DRY -eq 0 ]]; then
       skill="$(basename "$sdir")"
       if grep -rqsE "^[[:space:]]*(from|import)[[:space:]]+${tool}([.[:space:]]|$)" \
            "$sdir" --include='*.py' --include='*.sh' 2>/dev/null; then
-        link_one "$skill" "$tool"
-        log "ok   $skill/scripts/$tool -> tools/$tool"
+        copy_tool "$skill" "$tool"
+        log "ok   $skill/scripts/$tool <- tools/$tool（复制；ZeroClaw 不许 skill 里有软链）"
       fi
     done
   done
@@ -189,11 +174,11 @@ if [[ $DRY -eq 0 ]]; then
   # 软链真的能用：拿 office 当样本做一次 import
   sample="$SKILLS_DST/docx/scripts"
   if [[ -d "$sample" ]]; then
-    "$PY" - "$sample" <<'PY' || log "   share:  office 导入失败，检查它是不是断链"
+    "$PY" - "$sample" <<'PY' || log "   share:  office 导入失败，检查 $sample/office"
 import os, sys
 sys.path.insert(0, sys.argv[1])
 import office
-print("   share:  office 导入正常 ->", os.path.realpath(os.path.join(sys.argv[1], "office")))
+print("   share:  office 可用 ->", os.path.realpath(os.path.join(sys.argv[1], "office")))
 PY
   fi
   ZC_BIN="$(command -v zeroclaw 2>/dev/null || true)"
