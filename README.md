@@ -12,7 +12,7 @@ unzip zeroclaw-pack-20261201.zip && cd zeroclaw-pack-20261201
 
 | 原来要手动做的 | 现在 |
 |---|---|
-| 把 skills 拷到 `agents/<agent>/workspace/skills` | `start.sh` 内部复制（91 个，一次性，之后不再动） |
+| 把 skills 拷到 `agents/<agent>/workspace/skills` | **零拷贝**：skill 随包躺在 `home/shared/skills/main/`，配置里用 `skill_bundles` 注册，运行期不复制 |
 | 改 config.toml 里的绝对路径 | 模板渲染，`{{PACK}}/{{HOME}}/{{PY}}` 按当前位置替换 |
 | 生成 bridge.env、写 workdir/proxy | 按包路径生成，workdir 指向本包 workspace |
 | 判断有没有 cua-driver / 要不要那一段 | 探不到就整段不生成，daemon 照常起 |
@@ -27,10 +27,10 @@ zeroclaw-pack/
 ├── start.sh              # 唯一入口
 ├── make-zip.sh           # 打发行包（--with-binary 可带上 zeroclaw 二进制）
 ├── pack.env.example      # 唯一需要填的文件
-├── skills/               # 91 个 skill，只存一份
 ├── template/             # config.toml 模板 + 可选片段（cua / lark / peer_group）
 ├── scripts/render.py     # 渲染器：替代所有手工 sync/copy
 └── home/                 # 便携运行家：ZeroClaw 的 --config-dir
+    ├── shared/skills/main/  # 91 个 skill，就住在这里，不复制、不同步
     ├── agent-template/   # AGENTS.md / SOUL.md / IDENTITY.md … 首次运行补进 workspace
     └── mcp/bridge/       # 纯标准库 MCP：web_search / web_extract / execute_code / process
 ```
@@ -46,7 +46,6 @@ zeroclaw-pack/
 ./start.sh --status     # 看状态（只读）
 ./start.sh --stop       # 停后台实例
 ./start.sh --service    # 装成 systemd/launchd 用户服务
-./start.sh --resync-skills   # 用包里的 skills/ 覆盖 workspace 那份
 ./start.sh --force      # 重写 config.toml（丢手工改动）
 ```
 
@@ -56,7 +55,11 @@ zeroclaw-pack/
 
 1. **`--service` 的单元名固定为 `zeroclaw.service`**，一台机器只能注册一份；
    已有 `~/.zeroclaw` 服务的机器请用 `--bg` 或前台跑。
-2. **key 是明文写进 `config.toml` 的**（ZeroClaw 的 `enc2:` 封装绑定本机 `.secret_key`，
+2. **skills 只能走 `skill_bundles`**：实测 `workspace/skills` 做成符号链接扫不到，
+   `skills.open_skills_dir` 也不喂 agent。只有 `[skill_bundles.main] directory = "shared/skills/main"`
+   这条路会把 91 个 skill 真正加载（校验方式：`allow_scripts=false` 时日志里有 5 条 skip 警告，
+   `zeroclaw skills bundle show main` 列出 91 个）。目录是相对的，包挪位置不用改配置。
+3. **key 是明文写进 `config.toml` 的**（ZeroClaw 的 `enc2:` 封装绑定本机 `.secret_key`，
    搬机器必然解不开，所以只能用明文）。两个文件都已 chmod 600 并 gitignore，
    打包脚本也不会带上它们 —— 别把运行中的 `home/` 直接发给别人。
 

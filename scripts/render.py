@@ -125,10 +125,19 @@ def render(pack: Path, force: bool, resync: bool = False) -> int:
 
     cfg = home / "config.toml"
     if cfg.exists() and not force:
-        print(f"skip  config.toml 已存在（要重写加 --force）：{cfg}")
+        old = ""
+        first = cfg.read_text(encoding="utf-8").splitlines()[:1]
+        if first and first[0].startswith("# pack: "):
+            old = first[0][len("# pack: "):].strip()
+        if old and old != str(pack):
+            body = cfg.read_text(encoding="utf-8").replace(old, str(pack))
+            cfg.write_text(body, encoding="utf-8")
+            print(f"ok    包路径从 {old} 换到 {pack}，配置已就地更新（手工改动保留）")
+        else:
+            print(f"skip  config.toml 已存在（要重写加 --force）：{cfg}")
     else:
         tmp = cfg.with_suffix(".tmp")
-        text = "\n".join(out)
+        text = f"# pack: {pack}\n" + "\n".join(out)
         text = re.sub(r"\n{3,}", "\n\n", text)
         tmp.write_text(text.rstrip("\n") + "\n", encoding="utf-8")
         os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
@@ -143,26 +152,19 @@ def render(pack: Path, force: bool, resync: bool = False) -> int:
             shutil.copy2(src, ws / src.name)
             print(f"ok    补齐 workspace/{src.name}")
 
-    # skills：首次运行内部复制一份到 workspace（ZeroClaw 只从 workspace/skills 加载），
-    # 之后不再动它；要跟上包里的更新就 ./start.sh --resync-skills
-    src_skills = pack / "skills"
-    dst_skills = ws / "skills"
-    if resync or not dst_skills.exists():
-        if dst_skills.is_symlink():
-            dst_skills.unlink()
-        dst_skills.mkdir(parents=True, exist_ok=True)
-        n = 0
-        for item in sorted(src_skills.iterdir()):
-            if not item.is_dir():
-                continue
-            tgt = dst_skills / item.name
-            if tgt.exists():
-                shutil.rmtree(tgt)
-            shutil.copytree(item, tgt, symlinks=True)
-            n += 1
-        print(f"ok    skills 就位（{n} 个，内部复制，不需要手工 sync）")
-    else:
-        print("ok    skills 已在位")
+    # skills：零拷贝。skill 随包就躺在 home/shared/skills/main/，
+    # 模板里用 [skill_bundles.main] directory = "shared/skills/main" 注册（相对路径），
+    # 所以运行期不复制、不同步，包挪位置也不用改。
+    # 实测：workspace/skills 的符号链接 ZeroClaw 扫不到；skills.open_skills_dir 也不喂 agent，
+    # 只有 skill_bundles 这条路是可靠的。
+    bundle_dir = home / "shared" / "skills" / "main"
+    if not bundle_dir.is_dir():
+        print(f"XX 包里缺 skill 目录：{bundle_dir}", file=sys.stderr)
+        return 1
+    n_skills = sum(1 for d in bundle_dir.iterdir() if (d / "SKILL.md").is_file())
+    if n_skills == 0:
+        print(f"XX {bundle_dir} 下没有 SKILL.md", file=sys.stderr)
+        return 1
 
     # bridge.env：不随包发行（里面是本机代理/路径），首次运行按包位置生成
     benv = home / "mcp" / "bridge" / "bridge.env"

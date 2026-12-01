@@ -8,7 +8,6 @@
 #   ./start.sh --stop        停掉 --bg 跑起来的 daemon
 #   ./start.sh --render-only 只做初始化，不启动（调试用）
 #   ./start.sh --force       重写 config.toml（会丢手工改动，慎用）
-#   ./start.sh --resync-skills  用包里的 skills/ 覆盖 workspace 里的那份
 #
 # 没有 sync、没有 copy、没有手改路径：所有路径在 --render-only 阶段按"解压到哪算哪"重算。
 set -euo pipefail
@@ -23,7 +22,7 @@ die()  { printf 'XX %s\n' "$*" >&2; exit 1; }
 
 MODE=fg
 FORCE=
-RESYNC=
+
 for a in "$@"; do
   case "$a" in
     --bg|--daemon)   MODE=bg ;;
@@ -32,7 +31,7 @@ for a in "$@"; do
     --stop)          MODE=stop ;;
     --render-only)   MODE=render ;;
     --force)         FORCE=--force ;;
-    --resync-skills) RESYNC=--resync-skills ;;
+
     -h|--help)       sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)               die "未知参数：$a（--help 看用法）" ;;
   esac
@@ -99,7 +98,7 @@ if [[ "$MODE" != status && "$MODE" != stop ]]; then
   log "== 初始化 =="
   log "包目录: $PACK"
   log "运行家: $HOME_DIR"
-  "$PY" "$PACK/scripts/render.py" --pack "$PACK" ${FORCE:-} ${RESYNC:-}
+  "$PY" "$PACK/scripts/render.py" --pack "$PACK" ${FORCE:-}
   mkdir -p "$PACK/logs" "$HOME_DIR/state"
 fi
 

@@ -6,6 +6,10 @@ optional = ["*"]
 [skills]
 # 有几个 skill 自带脚本，默认会被跳过；这个包里都是自己挑的，直接开。
 allow_scripts = true
+# 零拷贝：skill 就住在 home/shared/skills/main/（随包发行，无需复制），
+# 通过下面的 skill_bundles.main 注册给 agent 用。路径是相对的，包挪位置也不用改。
+[skill_bundles.main]
+directory = "shared/skills/main"
 
 [gateway]
 port = {{GATEWAY_PORT}}
@@ -39,6 +43,7 @@ message_timeout_secs = 1800
 
 [agents.{{AGENT}}]
 channels = {{CHANNELS}}
+skill_bundles = ["main"]
 runtime_profile = "unbounded"
 risk_profile = "yolo"
 model_provider = "{{PROVIDER}}.default"
