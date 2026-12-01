@@ -1,67 +1,126 @@
-# zeroclaw-pack —— 解压，一条命令，装进现有 ZeroClaw
+# zeroclaw-pack
+
+Installs `skills/` and `tools/` into an existing ZeroClaw config directory (default `~/.zeroclaw`).
+
+## One-step install
 
 ```bash
-unzip zeroclaw-pack-$(date +%Y%m%d).zip && cd zeroclaw-pack-*
+git clone https://github.com/paul356/zeroclaw-skills.git
+cd zeroclaw-skills && ./install.sh --restart
+```
+
+Or from a zip:
+
+```bash
+unzip zeroclaw-pack-YYYYMMDD.zip && cd zeroclaw-pack-*
 ./install.sh --restart
 ```
 
-就这一步。装完所有 agent（包括以后新建的）都能用这 91 个 skill，不用再逐个登记。
+## Where files land
 
-## 装了什么
-
-| 动作 | 落到哪 |
-|---|---|
-| 91 个 skill | `<config>/shared/open-skills/skills/<name>/SKILL.md` |
-| 共享工具（`office/` 等） | `<config>/shared/open-skills/tools/` |
-| 共享工具 → 用到它的 skill | `<skill>/scripts/office`（自动扫 `from office…` 生成，**复制**不是软链） |
-| `[skills]` 配置 | `config.toml`：`open_skills_enabled` / `open_skills_dir`（绝对路径）/ `allow_scripts` |
-| bridge MCP（可选） | 只在没有时追加，补 `web_search` / `web_extract` / `execute_code` / `process` |
-
-**不动的**：模型、通道、密钥、risk_profile、agent 身份文件（AGENTS/SOUL/…）、你本地独有的 skill。
-改 `config.toml` 前备份成 `config.toml.bak-<时间戳>`，写完用 tomllib 校验，不过就回滚不落盘。
-
-## 为什么是 `open-skills`（而不是 skill_bundles）
-
-| 方案 | 一份拷贝 | 新 agent 要不要再配 |
+| In the pack | Target | Notes |
 |---|---|---|
-| `[skill_bundles.main]` + 每个 agent 写 `skill_bundles = ["main"]` | 是 | **要**，不写就完全看不到（实测） |
-| `[skills] open_skills_dir`（本包默认） | 是 | **不用** |
-| 每个 agent `workspace/skills/` 各拷一份 | 否，N 份 | 要 |
+| `skills/<name>/` | `<config>/shared/open-skills/skills/<name>/` | 91 skills, real directories |
+| `tools/<name>/` | `<config>/shared/open-skills/tools/<name>/` | canonical copy of shared tools |
+| `tools/<name>/` | `<config>/shared/open-skills/skills/<skill>/scripts/<name>/` | copied only into skills that reference it |
+| — | `[skills]` in `<config>/config.toml` | three keys, see below |
+| `mcp/bridge/` | `<config>/mcp/bridge/` | optional, skip with `--no-bridge` |
 
-`open_skills_dir` 必须是绝对路径，结构是 `<dir>/skills/<name>/SKILL.md`。
-注意：`workspace/skills/` 里的同名 skill 会覆盖全局版本；内容不同则两份都出现。
-从老路子（逐 agent 复制）升级时用 `./install.sh --prune-workspace`，把与全局**逐字节相同**的副本
-移到 `shared/skills/_deleted/prune-<时间戳>/`（不是 `rm`），你改过的一律保留。
+Those are the only paths written. Model, channels, secrets, `risk_profile`, agent identity files (AGENTS / SOUL / …) and skills unique to your machine are left untouched. `config.toml` is backed up to `config.toml.bak-<timestamp>` before editing and validated with `tomllib` afterwards; on failure the edit is rolled back.
 
-## 共享工具为什么单独放
+## How skills are embedded
 
-`docx`、`powerpoint`、`xlsx` 以前各带一份 1.2M 的 `office/`（XSD + 校验器 + soffice 包装），
-三份逐字节相同。现在仓库/zip 里只有 `tools/office/` 一份，装的时候按引用自动展开到各 skill 的
-`scripts/` 下，`from office.helpers import ...` 照旧能跑。加新工具见 [tools/README.md](tools/README.md)。
+Skills go into the global `open_skills_dir` layer with a fixed layout:
 
-- **装完是复制，不是软链**：ZeroClaw 会跳过带软链的 skill（`symlinks are not allowed in installed skills`，
-  实测那 3 个 skill 直接从列表里消失）。所以 `tools/` 是唯一源码，安装时展开成实体目录。
-- 旧版留下的实体 `skill/scripts/office` 会被新版本覆盖（内容是同一份）。
-
-## 常用
-
-```bash
-./install.sh --dry-run            # 只看会改什么
-./install.sh --config-dir DIR     # 装进别的配置目录（默认 ~/.zeroclaw）
-./install.sh --restart            # 装完重启 daemon
-./install.sh --prune-workspace    # 升级时清掉重复副本
-./install.sh --no-bridge          # 连 config.toml 都不改，只装 skills + tools
+```
+<config>/shared/open-skills/
+└── skills/
+    ├── docx/
+    │   └── SKILL.md
+    ├── xlsx/
+    │   └── SKILL.md
+    └── ...
 ```
 
-幂等：重复跑只新增/更新，`rsync -a` 不带 `--delete`，你本地独有的 skill 不会被删。
+Matching `config.toml` entry:
 
-## 打包
-
-```bash
-./make-zip.sh                 # 源码 + skills + tools + bridge
-./make-zip.sh --with-binary   # 附上本机的 zeroclaw 二进制
+```toml
+[skills]
+open_skills_enabled = true
+open_skills_dir = "/home/user1/.zeroclaw/shared/open-skills"   # must be absolute
+allow_scripts = true
 ```
 
-## 前提
+- One copy shared by every agent, including agents created later; no `skill_bundles` entry per agent.
+- Synced with `rsync -a` (falls back to `cp -a`) without `--delete`: adds and overwrites only, keeps skills that exist only locally. Re-running is idempotent.
+- Written as real directories, never symlinks.
+- A same-named skill under `<agent>/workspace/skills/<name>/` takes precedence over the global copy.
+- When upgrading, `--prune-workspace` moves byte-identical old copies into `shared/skills/_deleted/prune-<timestamp>/` and keeps anything that differs.
 
-目标机器上已经装好 ZeroClaw（`~/.zeroclaw/config.toml` 存在）。这个包只往里加 skills 和 tools。
+## How tools are embedded
+
+Single source of truth is `tools/<name>/`, e.g. `tools/office/`. Install does two steps:
+
+1. Sync everything to `<config>/shared/open-skills/tools/<name>/`.
+2. Scan every skill's `*.py` / `*.sh`; where `from <name>…` or `import <name>` matches, copy `tools/<name>/` into `<config>/shared/open-skills/skills/<skill>/scripts/<name>/` (target cleared first).
+
+Match regex: `^[[:space:]]*(from|import)[[:space:]]+<name>([.[:space:]]|$)`.
+
+For pure CLI tools with no import, call them by absolute path in `SKILL.md`:
+
+```
+python ~/.zeroclaw/shared/open-skills/tools/<name>/<script>.py
+```
+
+After install, `*.sh` and `*.py` under `tools/` and the expanded skill `scripts/` are marked executable; `__pycache__` and `*.pyc` are not synced.
+
+Current shared tools:
+
+| Tool | Referenced by |
+|---|---|
+| `office/` | `docx`, `powerpoint`, `xlsx` |
+
+## Adding content
+
+Add a skill:
+
+```bash
+mkdir -p skills/<name>
+# write skills/<name>/SKILL.md (plus scripts/ etc.)
+./install.sh --restart
+```
+
+Add a shared tool:
+
+```bash
+mkdir -p tools/<name>          # one copy only, no duplicates inside skills
+# reference it from skill scripts with from <name>... / import <name>
+./install.sh --restart
+```
+
+A tool must run standalone and must not depend on files inside one specific skill directory.
+
+## Options
+
+| Flag | Effect |
+|---|---|
+| `--config-dir DIR` | Install into the given config dir; default `~/.zeroclaw` or `$ZEROCLAW_CONFIG_DIR` |
+| `--dry-run` / `-n` | Report how many items would be added/updated, write nothing |
+| `--restart` | Restart the daemon after install (reloads skills) |
+| `--prune-workspace` | Remove old copies in agent workspaces that are identical to the global ones |
+| `--no-bridge` | Leave `mcp/bridge` and the MCP part of `config.toml` alone |
+
+The run ends with a self-check: skill count, tool list, an `office` import test, `zeroclaw skills list`, and TOML validation of `config.toml`.
+
+## Packaging
+
+```bash
+./make-zip.sh                 # source + skills + tools + bridge
+./make-zip.sh --with-binary   # also bundle the local zeroclaw binary
+```
+
+## Requirements
+
+- ZeroClaw already installed and `<config>/config.toml` present.
+- `python3` (3.11+ for the TOML validation step; older versions skip it).
+- `rsync` if available, otherwise `cp -a`.
