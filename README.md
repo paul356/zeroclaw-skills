@@ -4,17 +4,32 @@ Installs `skills/` and `tools/` into an existing ZeroClaw config directory (defa
 
 ## One-step install
 
+### Option A: git clone (git + network available)
+
 ```bash
 git clone https://github.com/paul356/zeroclaw-skills.git
 cd zeroclaw-skills && ./install.sh --restart
 ```
 
-Or from a zip:
+### Option B: zip (offline distribution, no git on the target)
+
+Build the zip in the repo first — the **packager** step:
 
 ```bash
-unzip zeroclaw-pack-YYYYMMDD.zip && cd zeroclaw-pack-*
-./install.sh --restart
+./make-zip.sh                 # → zeroclaw-pack-YYYYMMDD.zip (today's date)
+./make-zip.sh --with-binary   # optional: bundle this machine's zeroclaw binary
 ```
+
+Send the zip over; on the target machine it is one command:
+
+```bash
+unzip zeroclaw-pack-YYYYMMDD.zip -d ~/zeroclaw-pack
+cd ~/zeroclaw-pack/zeroclaw-pack-YYYYMMDD && ./install.sh --restart
+```
+
+`install.sh` resolves `$HOME/.zeroclaw` (or `$ZEROCLAW_CONFIG_DIR`) itself, so no paths need editing and no manual sync / copy is required. Add `--config-dir DIR` only for a non-default location.
+
+`make-zip.sh` only packs the current directory (excluding `.git`, `*.zip`, `bridge.env`, and other machine-private files); it does not fetch anything. Both options produce the same result.
 
 ## Where files land
 
@@ -47,9 +62,11 @@ Matching `config.toml` entry:
 ```toml
 [skills]
 open_skills_enabled = true
-open_skills_dir = "/home/user1/.zeroclaw/shared/open-skills"   # must be absolute
+open_skills_dir = "/home/<you>/.zeroclaw/shared/open-skills"   # must be absolute
 allow_scripts = true
 ```
+
+You never write this by hand: `install.sh` resolves `$HOME` and writes the real absolute path for that machine (`/root/...` if run as root). The `/home/<you>` above is only illustrative.
 
 - One copy shared by every agent, including agents created later; no `skill_bundles` entry per agent.
 - Synced with `rsync -a` (falls back to `cp -a`) without `--delete`: adds and overwrites only, keeps skills that exist only locally. Re-running is idempotent.

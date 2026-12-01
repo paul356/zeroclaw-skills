@@ -35,7 +35,7 @@ cd ~/.zeroclaw/mcp/bridge
 name = "bridge"
 transport = "stdio"
 command = "/usr/bin/python3"
-args = ["/home/user1/.zeroclaw/mcp/bridge/server.py"]
+args = ["/home/<你>/.zeroclaw/mcp/bridge/server.py"]   # 实际值由 install.sh 按目标机写入
 tool_timeout_secs = 180
 
 [mcp_bundles.bridge]

@@ -4,17 +4,32 @@
 
 ## 一步安装
 
+### 方式 A：git clone（有网有 git）
+
 ```bash
 git clone https://github.com/paul356/zeroclaw-skills.git
 cd zeroclaw-skills && ./install.sh --restart
 ```
 
-或者用 zip：
+### 方式 B：zip（离线分发 / 对方没有 git）
+
+先在仓库里生成 zip（**打包方**这一步不能省）：
 
 ```bash
-unzip zeroclaw-pack-YYYYMMDD.zip && cd zeroclaw-pack-*
-./install.sh --restart
+./make-zip.sh                 # → zeroclaw-pack-YYYYMMDD.zip（当天日期）
+./make-zip.sh --with-binary   # 可选：连本机 zeroclaw 二进制一起打进去
 ```
+
+把 zip 发给对方，对方解压后一条命令：
+
+```bash
+unzip zeroclaw-pack-YYYYMMDD.zip -d ~/zeroclaw-pack
+cd ~/zeroclaw-pack/zeroclaw-pack-YYYYMMDD && ./install.sh --restart
+```
+
+`install.sh` 自己解析 `$HOME/.zeroclaw`（或 `$ZEROCLAW_CONFIG_DIR`），不需要改任何路径，也不需要手动 sync / copy。只有装到非默认目录时才加 `--config-dir DIR`。
+
+`make-zip.sh` 只打包当前目录内容（排除 `.git`、`*.zip`、`bridge.env` 等本机私有文件），不联网、不拉取；两种方式装出来的结果一致。
 
 ## 文件落到哪
 
@@ -47,9 +62,11 @@ skill 放在全局层 `open_skills_dir` 下，目录结构固定为：
 ```toml
 [skills]
 open_skills_enabled = true
-open_skills_dir = "/home/user1/.zeroclaw/shared/open-skills"   # 必须是绝对路径
+open_skills_dir = "/home/<你>/.zeroclaw/shared/open-skills"   # 必须是绝对路径
 allow_scripts = true
 ```
+
+上面这段不用手写：`install.sh` 用 `$HOME` 解析出目标机的真实绝对路径写入（哪台机器就是哪台的 home，`root` 也一样），示例里的 `/home/<你>` 只是示意。
 
 - 所有 agent 共用这一份，新建 agent 自动可见，不需要在 agent 配置里登记 `skill_bundles`。
 - 同步用 `rsync -a`（无 rsync 时 `cp -a`），不带 `--delete`：只新增和覆盖，本地独有的 skill 保留。重复执行幂等。
