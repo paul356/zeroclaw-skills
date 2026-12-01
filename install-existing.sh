@@ -6,6 +6,7 @@
 #   ./install-existing.sh --dry-run        # 只看会改什么
 #   ./install-existing.sh --mode workspace # 老路子：每个 agent 的 workspace/skills 各拷一份
 #   ./install-existing.sh --prune-workspace# 顺带把 workspace 里与全局逐字节相同的旧副本移走
+#   ./install-existing.sh --no-docs        # 不碰身份文件（AGENTS/SOUL/... 一个都不补）
 #
 # 和 ./start.sh 的区别：
 #   ./start.sh              → 独立模式：自带 home/ 当 --config-dir，不碰 ~/.zeroclaw
@@ -33,6 +34,7 @@ DRY=0
 FORCE_DOCS=0
 MODE="global"
 PRUNE=0
+NODOCS=0
 
 log()  { printf '%s\n' "$*"; }
 die()  { printf 'XX %s\n' "$*" >&2; exit 1; }
@@ -46,6 +48,7 @@ while [[ $# -gt 0 ]]; do
     --force-docs) FORCE_DOCS=1; shift ;;
     --mode)       MODE="$2"; shift 2 ;;
     --prune-workspace) PRUNE=1; shift ;;
+    --no-docs)    NODOCS=1; shift ;;
     -h|--help)    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)            die "未知参数：$1（--help 看用法）" ;;
   esac
@@ -133,6 +136,10 @@ fi
 # ---------- 3. 身份文件：缺才补 ----------
 DOCS=(AGENTS.md SOUL.md IDENTITY.md TOOLS.md MEMORY.md USER.md HEARTBEAT.md)
 added=0
+if [[ $NODOCS -eq 1 ]]; then
+  log "skip 身份文件：--no-docs"
+  DOCS=()
+fi
 for f in "${DOCS[@]}"; do
   src="$PACK/home/agent-template/$f"
   dst="$WS/$f"
@@ -143,7 +150,7 @@ for f in "${DOCS[@]}"; do
   cp "$src" "$dst"
 done
 [[ $DRY -eq 0 && $added -gt 0 ]] && log "ok   身份文件：补了 $added 个（已有的没动）"
-[[ $added -eq 0 ]] && log "skip 身份文件：workspace 里都齐了"
+[[ $added -eq 0 && $NODOCS -eq 0 ]] && log "skip 身份文件：workspace 里都齐了"
 
 # ---------- 4. bridge MCP：没有才加 ----------
 BRIDGE_SRC="$PACK/home/mcp/bridge"
