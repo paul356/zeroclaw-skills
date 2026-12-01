@@ -1,9 +1,35 @@
 # zeroclaw-pack —— 解压完只要一条命令
 
+两种装法，按"这台机器上有没有 ZeroClaw"选，都是一条命令：
+
 ```bash
 unzip zeroclaw-pack-20261201.zip && cd zeroclaw-pack-20261201
-./start.sh
+
+./install-existing.sh        # A. 已有 ~/.zeroclaw，把 skills+bridge 装进去（用你现在的模型/通道/密钥）
+./start.sh                   # B. 没有 ZeroClaw 或想独立并存，自带 home/ 起一套
 ```
+
+两种都幂等，重复跑没有副作用；`--dry-run` 可以先看会改什么。
+
+## A. 融入现有 ZeroClaw（`install-existing.sh`）
+
+| 动作 | 落到哪 |
+|---|---|
+| 91 个 skill | `<config>/agents/<agent>/workspace/skills/`（**真目录逐目录复制**） |
+| 身份文件 | 同目录，缺哪个补哪个，已有的一律不覆盖（`--force-docs` 才覆盖） |
+| bridge MCP | `config.toml` 里**没有才追加**，已有就跳过；模型/通道/risk_profile 一个字节不动 |
+
+```bash
+./install-existing.sh --dry-run     # 只看会改什么
+./install-existing.sh --restart     # 装完顺手 systemctl --user restart zeroclaw
+```
+
+为什么是复制而不是链接：`workspace/skills` 做成符号链接 ZeroClaw 扫不到（实测），
+`skills.open_skills_dir` 也不喂 agent。复制是最稳的一条路，`rsync -a` 不带 `--delete`，
+你本地独有的 skill 不会被删。配置改动前会备份成 `config.toml.bak-<时间戳>`，
+写完再用 tomllib 解析校验，校验不过直接回滚不落盘。
+
+> 加进去的 skills 要重启 daemon 才会加载：`--restart` 或 `systemctl --user restart zeroclaw`。
 
 首次运行会问一次模型 API key（也可先在 `pack.env` 里填好），然后直接起 daemon。
 **没有 sync、没有 copy、没有手改路径。** 包解压到哪，路径就算到哪。
