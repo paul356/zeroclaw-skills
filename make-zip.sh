@@ -46,4 +46,6 @@ unzip -tq "$OUT" >/dev/null || { echo "XX 生成的 zip 自检失败" >&2; exit 
 echo "ok  $OUT  ($(du -h "$OUT" | cut -f1))"
 echo
 echo "对方怎么用："
-echo "  unzip $(basename "$OUT") && cd $NAME && ./start.sh"
+echo "  unzip $(basename "$OUT") && cd $NAME"
+echo "  ./install-existing.sh     # 已有 ~/.zeroclaw：装进现有实例（推荐）"
+echo "  ./start.sh                # 没有 ZeroClaw：独立起一套"
