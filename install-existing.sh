@@ -139,7 +139,9 @@ else
     benv="$CONFIG/mcp/bridge/bridge.env"
     if [[ ! -f "$benv" && -f "$CONFIG/mcp/bridge/bridge.env.example" ]]; then
       cp "$CONFIG/mcp/bridge/bridge.env.example" "$benv"
-      printf 'BRIDGE_WORKDIR=%s\n' "$WS" >> "$benv"
+      grep -q '^BRIDGE_WORKDIR=' "$benv" \
+        && sed -i "s|^BRIDGE_WORKDIR=.*|BRIDGE_WORKDIR=$WS|" "$benv" \
+        || printf 'BRIDGE_WORKDIR=%s\n' "$WS" >> "$benv"
       chmod 600 "$benv"
     fi
   fi
